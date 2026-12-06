@@ -18,7 +18,7 @@ namespace Jellyfin.Plugin.Terebi.LiveTv;
 /// on any client can pick a category instead of scrolling a thousand numbers. Each entry plays through
 /// Terebi's own restream endpoint, which shares the same failover stream the Live TV guide uses.
 /// </summary>
-public sealed class TerebiChannel : IChannel, IHasCacheKey, IDisableMediaSourceDisplay
+public sealed class TerebiChannel : IChannel, IHasCacheKey, IDisableMediaSourceDisplay, IRequiresMediaInfoCallback
 {
     private readonly LineupStore _store;
     private readonly HealthChecker _health;
@@ -119,7 +119,8 @@ public sealed class TerebiChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
                 Tags = string.IsNullOrWhiteSpace(c.Category) ? [] : [c.Category],
                 IndexNumber = c.Number,
                 // Changing the etag makes Jellyfin re-save the item (name, number, logo or key changed).
-                Etag = string.Join(':', "v4", c.Number, c.Name, _logos.LocalUrlOrPlaceholder(c.Logo)),
+                // The stream address is part of it, so items saved with an older server address get re-saved.
+                Etag = string.Join(':', "v5", c.Number, c.Name, _logos.LocalUrlOrPlaceholder(c.Logo), LocalBase()),
                 MediaSources = [BuildMediaSource(c)],
             });
         }
@@ -127,14 +128,32 @@ public sealed class TerebiChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         return Task.FromResult(new ChannelItemResult { Items = items, TotalRecordCount = items.Count });
     }
 
+    /// <summary>
+    /// Media source asked for at playback time, so the stream address is always the current one even when Jellyfin
+    /// still holds an item saved with an older server address.
+    /// </summary>
+    public Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
+    {
+        var key = id.StartsWith("ch:", StringComparison.Ordinal) ? id[3..] : id;
+        var c = Guid.TryParse(key, out var guid) ? _store.Lineup.Channels.FirstOrDefault(x => x.Id == guid) : null;
+        IEnumerable<MediaSourceInfo> result = c is null ? [] : [BuildMediaSource(c)];
+        return Task.FromResult(result);
+    }
+
     /// <summary>Display name of a folder-tree item without programme: zero-padded number so clients that sort by name keep the block order.</summary>
     public static string ItemName(LogicalChannel c) => NowPlayingText.Name(c, null);
+
+    /// <summary>
+    /// Base URL ffmpeg uses to read Terebi's restream endpoint. It runs on the server itself, so the loopback address
+    /// is always right; a LAN address stored in the item would break as soon as the server's address changes.
+    /// </summary>
+    private string LocalBase() => _appHost.GetApiUrlForLocalAccess(System.Net.IPAddress.Loopback, false);
 
     /// <summary>Media source pointing at Terebi's own restream endpoint (server-local URL, ffmpeg reads it).</summary>
     public MediaSourceInfo BuildMediaSource(LogicalChannel c)
     {
         var key = Plugin.Instance?.Configuration.StreamKey ?? string.Empty;
-        var path = $"{_appHost.GetApiUrlForLocalAccess()}/Terebi/Stream/{c.Id:N}.ts?key={Uri.EscapeDataString(key)}";
+        var path = $"{LocalBase()}/Terebi/Stream/{c.Id:N}.ts?key={Uri.EscapeDataString(key)}";
         return new MediaSourceInfo
         {
             // Must not parse as a GUID: Jellyfin drops GUID-shaped source ids it cannot resolve to an item.

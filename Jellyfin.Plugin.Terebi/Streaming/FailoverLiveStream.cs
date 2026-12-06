@@ -53,8 +53,8 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
         {
             Id = OriginalStreamId,
             Name = channelName,
-            Path = appHost.GetApiUrlForLocalAccess() + path,
-            EncoderPath = appHost.GetApiUrlForLocalAccess() + path,
+            Path = appHost.GetApiUrlForLocalAccess(System.Net.IPAddress.Loopback, false) + path,
+            EncoderPath = appHost.GetApiUrlForLocalAccess(System.Net.IPAddress.Loopback, false) + path,
             Protocol = MediaProtocol.Http,
             EncoderProtocol = MediaProtocol.Http,
             Container = "ts",
