@@ -78,7 +78,7 @@ public sealed class CategoryImages
             }
         }
 
-        return File.Exists(path) ? $"{_appHost.GetApiUrlForLocalAccess()}/Terebi/Logo/{file}" : fallback;
+        return File.Exists(path) ? $"{_appHost.GetApiUrlForLocalAccess(System.Net.IPAddress.Loopback, false)}/Terebi/Logo/{file}" : fallback;
     }
 
     private static void Render(string category, int channelCount, IReadOnlyList<string> logoPaths, string outputPath)

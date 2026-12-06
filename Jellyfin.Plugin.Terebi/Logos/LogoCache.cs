@@ -44,7 +44,7 @@ public sealed partial class LogoCache
     /// <summary>Gets the neutral placeholder image used for channels without a usable logo (keeps Jellyfin away from stale remote image paths).</summary>
     public string PlaceholderPath { get; }
 
-    public string PlaceholderUrl => $"{_appHost.GetApiUrlForLocalAccess()}/Terebi/Logo/{(File.Exists(Path.Combine(_dir, TileName(PlaceholderFileName))) ? TileName(PlaceholderFileName) : PlaceholderFileName)}";
+    public string PlaceholderUrl => $"{_appHost.GetApiUrlForLocalAccess(System.Net.IPAddress.Loopback, false)}/Terebi/Logo/{(File.Exists(Path.Combine(_dir, TileName(PlaceholderFileName))) ? TileName(PlaceholderFileName) : PlaceholderFileName)}";
 
     private const string PlaceholderFileName = "placeholder.png";
 
@@ -88,7 +88,7 @@ public sealed partial class LogoCache
     public string? LocalUrl(string? remoteUrl)
     {
         var name = LocalFileName(remoteUrl);
-        return name is null ? null : $"{_appHost.GetApiUrlForLocalAccess()}/Terebi/Logo/{name}";
+        return name is null ? null : $"{_appHost.GetApiUrlForLocalAccess(System.Net.IPAddress.Loopback, false)}/Terebi/Logo/{name}";
     }
 
     private string? LocalFileName(string? remoteUrl)
