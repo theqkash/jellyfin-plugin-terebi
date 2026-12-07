@@ -26,11 +26,11 @@ public sealed class TerebiChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     private readonly LogoCache _logos;
     private readonly CategoryImages _categoryImages;
     private readonly IServerApplicationHost _appHost;
-    private readonly Streaming.StreamManager _streams;
+    private readonly ChannelMediaSource _sources;
 
-    public TerebiChannel(LineupStore store, HealthChecker health, EpgService epg, LogoCache logos, CategoryImages categoryImages, IServerApplicationHost appHost, Streaming.StreamManager streams)
+    public TerebiChannel(LineupStore store, HealthChecker health, EpgService epg, LogoCache logos, CategoryImages categoryImages, IServerApplicationHost appHost, ChannelMediaSource sources)
     {
-        _streams = streams;
+        _sources = sources;
         _store = store;
         _health = health;
         _epg = epg;
@@ -151,41 +151,6 @@ public sealed class TerebiChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     /// </summary>
     private string LocalBase() => _appHost.GetApiUrlForLocalAccess(System.Net.IPAddress.Loopback, false);
 
-    // What the stream that will most likely play (the first candidate already seen) said about its video.
-    private bool IsInterlaced(LogicalChannel c) =>
-        _streams.Candidates(c).Select(x => _health.Get(x.Stream.Ref).Interlaced).FirstOrDefault(v => v is not null) == true;
-
     /// <summary>Media source pointing at Terebi's own restream endpoint (server-local URL, ffmpeg reads it).</summary>
-    public MediaSourceInfo BuildMediaSource(LogicalChannel c)
-    {
-        var key = Plugin.Instance?.Configuration.StreamKey ?? string.Empty;
-        var path = $"{LocalBase()}/Terebi/Stream/{c.Id:N}.ts?key={Uri.EscapeDataString(key)}";
-        return new MediaSourceInfo
-        {
-            // Must not parse as a GUID: Jellyfin drops GUID-shaped source ids it cannot resolve to an item.
-            Id = "terebi-" + c.Id.ToString("N"),
-            Name = c.Name,
-            Path = path,
-            Protocol = MediaProtocol.Http,
-            Container = "ts",
-            IsInfiniteStream = true,
-            IsRemote = true,
-            SupportsDirectPlay = false,
-            SupportsDirectStream = true,
-            SupportsTranscoding = true,
-            SupportsProbing = true,
-            RequiresOpening = false,
-            IgnoreDts = true,
-            IgnoreIndex = true,
-            AnalyzeDurationMs = 3000,
-            // Placeholder streams: tells Jellyfin the source is video+audio without a probe; ffmpeg fills in the rest.
-            MediaStreams =
-            [
-                // IsInterlaced only for channels seen interlaced: Jellyfin then deinterlaces while transcoding (Apple's
-                // player refuses interlaced HEVC), while progressive channels can still be direct streamed by browsers.
-                new MediaStream { Type = MediaStreamType.Video, Index = -1, IsInterlaced = IsInterlaced(c) },
-                new MediaStream { Type = MediaStreamType.Audio, Index = -1 },
-            ],
-        };
-    }
+    public MediaSourceInfo BuildMediaSource(LogicalChannel c) => _sources.Build(c);
 }

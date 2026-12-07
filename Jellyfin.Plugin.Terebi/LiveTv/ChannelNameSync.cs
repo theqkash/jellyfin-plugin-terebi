@@ -23,9 +23,12 @@ public sealed class ChannelNameSync
     private readonly Epg.EpgService _epg;
     private readonly LineupStore _store;
     private readonly ILogger<ChannelNameSync> _logger;
+    private readonly ChannelMediaSource _sources;
+    private readonly HashSet<Guid> _interlacedWritten = [];
 
-    public ChannelNameSync(ILibraryManager libraryManager, IChannelManager channelManager, Logos.LogoCache logos, Logos.CategoryImages categoryImages, Epg.EpgService epg, LineupStore store, ILogger<ChannelNameSync> logger)
+    public ChannelNameSync(ILibraryManager libraryManager, IChannelManager channelManager, Logos.LogoCache logos, Logos.CategoryImages categoryImages, Epg.EpgService epg, LineupStore store, ILogger<ChannelNameSync> logger, ChannelMediaSource sources)
     {
+        _sources = sources;
         _libraryManager = libraryManager;
         _channelManager = channelManager;
         _logos = logos;
@@ -113,6 +116,51 @@ public sealed class ChannelNameSync
     /// renumbered channels would keep their first look forever. Names also carry the current programme, so this
     /// runs every few minutes as well.
     /// </summary>
+    // Jellyfin answers playback with the media source saved when the entry was listed, ahead of the one Terebi
+    // hands out at playback time. Rewrite the saved copy when the channel's video turns out interlaced (or back).
+    private void SyncSavedSource(BaseItem item, LogicalChannel channel)
+    {
+        var interlaced = _sources.IsInterlaced(channel);
+        lock (_interlacedWritten)
+        {
+            if (interlaced == _interlacedWritten.Contains(item.Id))
+            {
+                return;
+            }
+        }
+
+        var file = Path.Combine(item.GetInternalMetadataPath(), "channelmediasourceinfos.json");
+        if (!File.Exists(file))
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(new List<MediaBrowser.Model.Dto.MediaSourceInfo> { _sources.Build(channel) }, Jellyfin.Extensions.Json.JsonDefaults.Options));
+            lock (_interlacedWritten)
+            {
+                if (interlaced)
+                {
+                    _interlacedWritten.Add(item.Id);
+                }
+                else
+                {
+                    _interlacedWritten.Remove(item.Id);
+                }
+            }
+
+            if (interlaced)
+            {
+                _logger.LogInformation("Terebi: {Name} marked interlaced for playback", channel.Name);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Terebi: could not update the saved media source of {Name}", channel.Name);
+        }
+    }
+
     public async Task<int> SyncFolderItemsAsync(CancellationToken cancellationToken)
     {
         var updated = 0;
@@ -168,6 +216,7 @@ public sealed class ChannelNameSync
                 changed = true;
             }
 
+            SyncSavedSource(item, channel);
             if (!changed)
             {
                 continue;

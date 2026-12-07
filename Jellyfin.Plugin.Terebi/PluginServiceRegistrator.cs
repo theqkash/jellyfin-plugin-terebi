@@ -30,6 +30,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<HealthChecker>();
         serviceCollection.AddSingleton<EpgService>();
         serviceCollection.AddSingleton<StreamManager>();
+        serviceCollection.AddSingleton<ChannelMediaSource>();
         serviceCollection.AddSingleton<ChannelNameSync>();
         serviceCollection.AddSingleton<ILiveTvService, TerebiLiveTvService>();
         serviceCollection.AddSingleton<IChannel, TerebiChannel>();
