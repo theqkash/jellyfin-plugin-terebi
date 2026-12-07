@@ -29,17 +29,41 @@ public sealed class StreamWatchdog : IHostedService, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        _sessions.PlaybackStopped += OnPlaybackStopped;
         _timer = new Timer(_ => _ = TickAsync(), null, Interval, Interval);
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
+        _sessions.PlaybackStopped -= OnPlaybackStopped;
         _timer?.Change(Timeout.Infinite, Timeout.Infinite);
         return Task.CompletedTask;
     }
 
     public void Dispose() => _timer?.Dispose();
+
+    // A channel left within a minute usually did not play (or played a board): remember its source for a quick retry.
+    private void OnPlaybackStopped(object? sender, MediaBrowser.Controller.Library.PlaybackStopEventArgs e)
+    {
+        var externalId = e.Item?.ExternalId;
+        if (string.IsNullOrEmpty(externalId))
+        {
+            return;
+        }
+
+        var id = externalId.StartsWith("ch:", StringComparison.Ordinal) ? externalId[3..] : externalId;
+        if (!Guid.TryParseExact(id, "N", out var channelId) || _streams.Known(channelId) is false)
+        {
+            return;
+        }
+
+        var watched = TimeSpan.FromTicks(e.PlaybackPositionTicks ?? 0);
+        if (watched < TimeSpan.FromMinutes(1))
+        {
+            _streams.SkipCurrentSourceNextTime(channelId, $"stopped after {(int)watched.TotalSeconds}s");
+        }
+    }
 
     /// <summary>How many Jellyfin sessions are currently playing the channel (Live TV item or folder item).</summary>
     public int WatchingSessions(Guid channelId)

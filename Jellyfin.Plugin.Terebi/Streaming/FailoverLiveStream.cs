@@ -204,6 +204,7 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
                         {
                             lastError = "provider loops the same clip (offline placeholder)";
                             _health.Report(raw.Ref, false, lastError);
+                            _failedRefs.Add(raw.Ref);
                             lastChunk = null;
                             repeats = 0;
                             index++;
@@ -224,6 +225,7 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
 
                 lastError = "no data";
                 _health.Report(raw.Ref, false, lastError);
+                _failedRefs.Add(raw.Ref);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -238,6 +240,7 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
             {
                 lastError = ex.Message;
                 _health.Report(raw.Ref, false, ex.Message);
+                _failedRefs.Add(raw.Ref);
             }
 
             lastChunk = null;
@@ -452,6 +455,8 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
         return (text, resp.RequestMessage?.RequestUri ?? uri);
     }
 
+    private readonly HashSet<string> _failedRefs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _silentRefs = new(StringComparer.Ordinal);
     private VideoScan? _scan;
     private string? _scanRef;
 
@@ -465,13 +470,23 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
             _scan = new VideoScan();
         }
 
-        if (_scan is { Done: false } scan)
+        if (_scan is not { } scan || scan.Done)
         {
-            scan.Feed(bytes);
-            if (scan.Interlaced is { } interlaced)
-            {
-                _health.ReportVideo(streamRef, interlaced);
-            }
+            return;
+        }
+
+        scan.Feed(bytes);
+        if (scan.Interlaced is { } interlaced)
+        {
+            _health.ReportVideo(streamRef, interlaced);
+        }
+
+        // Picture without any sound is how providers send an off-air board ("channel not broadcast"). Move on
+        // while another source of the channel is still worth a try; with none left, the board is better than nothing.
+        if (scan.SilentVideo == true && (Plugin.Instance?.Configuration.SkipSilentBoards ?? false) && _silentRefs.Add(streamRef)
+            && _candidates.Any(c => !_failedRefs.Contains(c.Stream.Ref) && !_silentRefs.Contains(c.Stream.Ref)))
+        {
+            throw new IOException("provider sends a picture without sound (an off-air board)");
         }
     }
 

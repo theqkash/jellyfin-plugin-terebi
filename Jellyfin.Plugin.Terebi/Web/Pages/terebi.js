@@ -271,7 +271,7 @@ export default function (view) {
 
     // ---- settings ----
     var numFields = ['SourceRefreshMinutes', 'HealthCheckHours', 'HealthCheckConcurrencyPerSource', 'DeadAfterFailures', 'StreamBufferMiB', 'StreamStartTimeoutSeconds', 'StreamStallTimeoutSeconds', 'EpgRefreshHours', 'LogoIndexPriority', 'LogoCacheDays', 'StreamLingerSeconds', 'WatchdogIdleSeconds'];
-    var boolFields = ['HideDeadChannels', 'FollowProviderNamesByDefault', 'EnableChannelFolders', 'EnableWebCategoryFilter', 'AutoRefreshGuide', 'EnableLogoIndex', 'ProbeSingleConnectionSources', 'WatchdogRequireSession', 'AutoMapEpgByName', 'ShowNowPlayingInFolderNames'];
+    var boolFields = ['HideDeadChannels', 'FollowProviderNamesByDefault', 'EnableChannelFolders', 'EnableWebCategoryFilter', 'AutoRefreshGuide', 'EnableLogoIndex', 'ProbeSingleConnectionSources', 'WatchdogRequireSession', 'SwitchSourceOnReopen', 'SkipSilentBoards', 'AutoMapEpgByName', 'ShowNowPlayingInFolderNames'];
     function loadSettings() {
         ApiClient.getPluginConfiguration(pluginId).then(function (cfg) {
             numFields.forEach(function (f) { $('#' + f).value = cfg[f]; });

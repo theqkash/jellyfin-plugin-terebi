@@ -84,6 +84,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether a stream opened through Jellyfin is closed when no Jellyfin session plays its channel any more (after a short grace period).</summary>
     public bool WatchdogRequireSession { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether playing a channel again shortly after a short or failed attempt starts from its next source.</summary>
+    public bool SwitchSourceOnReopen { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether a source sending a picture without any sound (an off-air board) is skipped while the channel has other sources.</summary>
+    public bool SkipSilentBoards { get; set; }
+
     /// <summary>Gets or sets a value indicating whether channels without guide data get the XMLTV channel with the same name mapped automatically.</summary>
     public bool AutoMapEpgByName { get; set; } = true;
 

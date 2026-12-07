@@ -26,6 +26,10 @@ public sealed class VideoScan
     /// <summary>Gets true (interlaced), false (progressive) or null (not decided yet).</summary>
     public bool? Interlaced { get; private set; }
 
+    /// <summary>Gets whether the program carries video but no sound at all (null until the PMT was read).
+    /// Off-air boards ("channel not broadcast") are typically sent that way.</summary>
+    public bool? SilentVideo { get; private set; }
+
     /// <summary>Gets a value indicating whether more bytes can still change the answer.</summary>
     public bool Done => Interlaced is not null || _scanned >= MaxScanBytes;
 
@@ -141,6 +145,9 @@ public sealed class VideoScan
             return;
         }
 
+        var video = false;
+        var audio = false;
+        var hevc = false;
         var i = 12 + (((s[10] & 0x0F) << 8) | s[11]);
         while (i + 5 <= s.Length - 4)
         {
@@ -152,15 +159,40 @@ public sealed class VideoScan
                 case 0x1B: // H.264
                 case 0x01: // MPEG-1 video
                 case 0x02: // MPEG-2 video
-                    _videoPid = pid;
-                    _videoType = type;
-                    return;
+                    if (!video)
+                    {
+                        _videoPid = pid;
+                        _videoType = type;
+                    }
+
+                    video = true;
+                    break;
                 case 0x24: // HEVC
-                    Interlaced = false;
-                    return;
+                    video = true;
+                    hevc = true;
+                    break;
+                case 0x03 or 0x04 or 0x0F or 0x11 or 0x81 or 0x87:
+                    audio = true;
+                    break;
+                case 0x06:
+                    audio = true; // private data: often AC-3 or E-AC-3, so it may well be sound
+                    break;
             }
 
             i += 5 + infoLength;
+        }
+
+        if (!video)
+        {
+            _pmtPid = -2; // radio or data: nothing to decide, stop looking
+            Interlaced = false;
+            return;
+        }
+
+        SilentVideo = !audio;
+        if (hevc && _videoPid < 0)
+        {
+            Interlaced = false;
         }
     }
 

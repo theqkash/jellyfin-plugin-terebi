@@ -22,6 +22,9 @@ public sealed class StreamManager
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<StreamManager> _logger;
     private readonly ConcurrentDictionary<Guid, FailoverLiveStream> _open = new();
+    private readonly ConcurrentDictionary<Guid, string> _lastRef = new();
+    private readonly ConcurrentDictionary<Guid, (string Ref, DateTimeOffset At)> _skipNext = new();
+    private static readonly TimeSpan SkipWindow = TimeSpan.FromMinutes(2);
 
     public StreamManager(LineupStore store, CatalogStore catalog, HealthChecker health, IServerApplicationHost appHost, IHttpClientFactory httpClientFactory, ILogger<StreamManager> logger)
     {
@@ -35,6 +38,9 @@ public sealed class StreamManager
     }
 
     public IReadOnlyCollection<FailoverLiveStream> Open => _open.Values.ToList();
+
+    /// <summary>Whether the id is one of Terebi's channels.</summary>
+    public bool Known(Guid channelId) => _store.GetChannel(channelId) is not null;
 
     /// <summary>Streams of a channel in the order they should be tried: enabled, known-good first, unknown next, dead last.</summary>
     public List<(RawStream Stream, SourceDefinition Source)> Candidates(LogicalChannel channel)
@@ -63,9 +69,37 @@ public sealed class StreamManager
         return list.OrderBy(x => x.Rank).Select(x => (x.Stream, x.Source)).ToList();
     }
 
+    /// <summary>
+    /// The viewer gave up on the channel quickly (or the player never really played it): if they come back to it
+    /// soon, start from the next source instead of the one that just disappointed them.
+    /// </summary>
+    public void SkipCurrentSourceNextTime(Guid channelId, string why)
+    {
+        if (!(Plugin.Instance?.Configuration.SwitchSourceOnReopen ?? true))
+        {
+            return;
+        }
+
+        var current = _open.TryGetValue(channelId, out var s) ? s.ActiveStreamRef : null;
+        current ??= _lastRef.TryGetValue(channelId, out var last) ? last : null;
+        if (current is not null)
+        {
+            _skipNext[channelId] = (current, DateTimeOffset.UtcNow);
+            _logger.LogInformation("Terebi: {Ref} will be skipped if the channel is played again soon ({Why})", current, why);
+        }
+    }
+
+    // The source to put last on this open, when the viewer is coming back after a short or failed attempt.
+    private string? TakeSkip(Guid channelId) =>
+        _skipNext.TryRemove(channelId, out var skip) && DateTimeOffset.UtcNow - skip.At < SkipWindow ? skip.Ref : null;
+
+    private bool HasSkip(Guid channelId) =>
+        _skipNext.TryGetValue(channelId, out var skip) && DateTimeOffset.UtcNow - skip.At < SkipWindow;
+
     public async Task<ILiveStream> OpenAsync(LogicalChannel channel, List<ILiveStream> currentLiveStreams, CancellationToken cancellationToken)
     {
-        if (_open.TryGetValue(channel.Id, out var existing) && (currentLiveStreams.Contains(existing) || existing.ConsumerCount <= 0))
+        // A lingering stream (no viewers) is reused, unless the viewer is coming back to try another source.
+        if (_open.TryGetValue(channel.Id, out var existing) && (currentLiveStreams.Contains(existing) || (existing.ConsumerCount <= 0 && !HasSkip(channel.Id))))
         {
             // Either Jellyfin already shares it, or it is lingering after its last viewer left: reuse it.
             existing.ConsumerCount = Math.Max(0, existing.ConsumerCount) + 1;
@@ -77,6 +111,12 @@ public sealed class StreamManager
         if (candidates.Count == 0)
         {
             throw new InvalidOperationException("Terebi: channel has no usable streams: " + channel.Name);
+        }
+
+        if (TakeSkip(channel.Id) is { } skipRef && candidates.Count > 1 && candidates.Any(c => c.Stream.Ref == skipRef))
+        {
+            candidates = candidates.Where(c => c.Stream.Ref != skipRef).Concat(candidates.Where(c => c.Stream.Ref == skipRef)).ToList();
+            _logger.LogInformation("Terebi: {Channel} played again soon after a short attempt, starting from the next source instead of {Ref}", channel.Name, skipRef);
         }
 
         // One-slot accounts cannot afford an idle connection when another channel from them is wanted.
@@ -113,7 +153,7 @@ public sealed class StreamManager
     public async Task<ILiveStream> OpenSharedAsync(LogicalChannel channel, CancellationToken cancellationToken, bool external = false)
     {
         FailoverLiveStream stream;
-        if (_open.TryGetValue(channel.Id, out var existing))
+        if (_open.TryGetValue(channel.Id, out var existing) && (existing.ConsumerCount > 0 || !HasSkip(channel.Id)))
         {
             existing.ConsumerCount = Math.Max(0, existing.ConsumerCount) + 1;
             stream = existing;
@@ -141,6 +181,11 @@ public sealed class StreamManager
         }
 
         _logger.LogWarning("Terebi: watchdog closing {Channel} ({Consumers} consumers): {Reason}", stream.ChannelName, stream.ConsumerCount, reason);
+        if (DateTimeOffset.UtcNow - stream.OpenedUtc < TimeSpan.FromMinutes(3))
+        {
+            SkipCurrentSourceNextTime(stream.ChannelId, "the player dropped it: " + reason);
+        }
+
         stream.ConsumerCount = 0;
         await CloseNowAsync(stream).ConfigureAwait(false);
     }
@@ -204,8 +249,13 @@ public sealed class StreamManager
         }
     }
 
-    private static async Task CloseNowAsync(FailoverLiveStream stream)
+    private async Task CloseNowAsync(FailoverLiveStream stream)
     {
+        if (stream.ActiveStreamRef is { } activeRef)
+        {
+            _lastRef[stream.ChannelId] = activeRef;
+        }
+
         await stream.Close().ConfigureAwait(false);
         stream.Dispose();
     }
