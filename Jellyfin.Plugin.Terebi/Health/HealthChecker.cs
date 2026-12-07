@@ -36,6 +36,10 @@ public sealed class StreamHealth
     [JsonPropertyName("kind")]
     public string? Kind { get; set; }
 
+    /// <summary>Gets or sets whether the video was seen interlaced (null: not seen yet).</summary>
+    [JsonPropertyName("interlaced")]
+    public bool? Interlaced { get; set; }
+
     [JsonIgnore]
     public bool IsDead => ConsecutiveFailures >= Math.Max(1, Plugin.Instance?.Configuration.DeadAfterFailures ?? 2);
 
@@ -100,6 +104,18 @@ public sealed class HealthChecker
         var h = Get(streamRef);
         Apply(h, ok, 0, error, kind);
         ScheduleSave();
+    }
+
+    /// <summary>Records what the stream's video headers said about interlacing.</summary>
+    public void ReportVideo(string streamRef, bool interlaced)
+    {
+        var h = Get(streamRef);
+        if (h.Interlaced != interlaced)
+        {
+            h.Interlaced = interlaced;
+            _logger.LogInformation("Terebi: {Ref} carries {Kind} video", streamRef, interlaced ? "interlaced" : "progressive");
+            ScheduleSave();
+        }
     }
 
     private int _savePending;
@@ -263,7 +279,8 @@ public sealed class HealthChecker
                 }
             }
 
-            var (ok, kind, error) = await ProbeUrlAsync(http, ua, raw.Url, depth: 0, timeout.Token).ConfigureAwait(false);
+            var scan = new Streaming.VideoScan();
+            var (ok, kind, error) = await ProbeUrlAsync(http, ua, raw.Url, depth: 0, scan, timeout.Token).ConfigureAwait(false);
             if (!ok && PlaceholderProbe.IsBusyStatus(kind))
             {
                 // The provider refused because the slot is taken (458 / 429 / 503): says nothing about the stream.
@@ -273,6 +290,10 @@ public sealed class HealthChecker
             }
 
             Apply(h, ok, (int)(DateTimeOffset.UtcNow - started).TotalMilliseconds, error, kind);
+            if (scan.Interlaced is { } interlaced)
+            {
+                h.Interlaced = interlaced;
+            }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -293,7 +314,7 @@ public sealed class HealthChecker
     }
 
     /// <summary>Follows HLS master → media playlist → first segment; for anything else reads the first bytes.</summary>
-    private static async Task<(bool Ok, string Kind, string? Error)> ProbeUrlAsync(HttpClient http, string userAgent, string url, int depth, CancellationToken ct)
+    private static async Task<(bool Ok, string Kind, string? Error)> ProbeUrlAsync(HttpClient http, string userAgent, string url, int depth, Streaming.VideoScan scan, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd(userAgent);
@@ -345,13 +366,14 @@ public sealed class HealthChecker
             }
 
             var next = new Uri(baseUri, target).ToString();
-            var inner = await ProbeUrlAsync(http, userAgent, next, depth + 1, ct).ConfigureAwait(false);
+            var inner = await ProbeUrlAsync(http, userAgent, next, depth + 1, scan, ct).ConfigureAwait(false);
             return (inner.Ok, isMaster ? "hls" : "hls", inner.Error);
         }
 
         // Transport stream sync byte, or any binary payload from a video content type.
         if (buffer[0] == 0x47 || contentType.Contains("video", StringComparison.OrdinalIgnoreCase) || contentType.Contains("octet", StringComparison.OrdinalIgnoreCase) || read >= 8192)
         {
+            scan.Feed(buffer.AsSpan(0, read));
             return (true, buffer[0] == 0x47 ? "ts" : "binary", null);
         }
 

@@ -299,7 +299,7 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
                 hash = (hash ^ buffer[i]) * 1099511628211UL;
             }
 
-            _buffer.Write(buffer.AsSpan(0, n));
+            Write(raw.Ref, buffer.AsSpan(0, n));
             total += n;
             if (total >= 188 * 64)
             {
@@ -410,7 +410,7 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
                     }
 
                     first = false;
-                    _buffer.Write(segmentBuffer.AsSpan(0, n));
+                    Write(raw.Ref, segmentBuffer.AsSpan(0, n));
                     total += n;
                 }
 
@@ -450,6 +450,29 @@ public sealed class FailoverLiveStream : ILiveStream, IDirectStreamProvider, IDi
         resp.EnsureSuccessStatusCode();
         var text = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
         return (text, resp.RequestMessage?.RequestUri ?? uri);
+    }
+
+    private VideoScan? _scan;
+    private string? _scanRef;
+
+    // Every byte goes to the viewers; the first megabytes of each stream also tell whether its video is interlaced.
+    private void Write(string streamRef, ReadOnlySpan<byte> bytes)
+    {
+        _buffer.Write(bytes);
+        if (!string.Equals(_scanRef, streamRef, StringComparison.Ordinal))
+        {
+            _scanRef = streamRef;
+            _scan = new VideoScan();
+        }
+
+        if (_scan is { Done: false } scan)
+        {
+            scan.Feed(bytes);
+            if (scan.Interlaced is { } interlaced)
+            {
+                _health.ReportVideo(streamRef, interlaced);
+            }
+        }
     }
 
     public void Dispose()
