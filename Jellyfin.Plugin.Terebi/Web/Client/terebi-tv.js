@@ -37,6 +37,11 @@
         '.terebiTv-list{display:block}',
         '.terebiTv-row{display:grid;grid-template-columns:7em 3.2em minmax(10em,1.1fr) minmax(0,2fr);gap:0 1em;align-items:center;padding:.5em .6em;border-radius:.5em;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.06)}',
         '.terebiTv-row:hover{background:rgba(255,255,255,.08)}',
+        // TV clients (webOS, Tizen, Android TV) move a focus with the remote; without a visible focus nobody can tell which row is selected.
+        '.terebiTv-row:focus,.terebiTv-row.focused,.terebiTv-cat:focus,.terebiTv-cat.focused{outline:none;background:rgba(0,164,220,.28);box-shadow:inset 0 0 0 .15em #00a4dc;opacity:1}',
+        '.terebiTv-cat.is-active:focus,.terebiTv-cat.is-active.focused{box-shadow:inset 0 0 0 .15em #fff}',
+        '.terebiTv-search:focus{outline:none;border-color:#00a4dc;box-shadow:0 0 0 .1em #00a4dc}',
+        '.layout-tv .terebiTv-row:focus,.layout-tv .terebiTv-row.focused{transform:scale(1.01)}',
         '.terebiTv-logo{width:7em;height:3.94em;border-radius:.4em;background:#1e1f26 center/cover no-repeat;flex:none}',
         '.terebiTv-num{opacity:.6;font-variant-numeric:tabular-nums;text-align:right}',
         '.terebiTv-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
@@ -131,7 +136,7 @@
     function rowHtml(c) {
         var now = c.now;
         var nowText = now ? '<b>' + esc(now.Name) + '</b>' + (now.EpisodeTitle ? ' <span style="opacity:.75">' + esc(now.EpisodeTitle) + '</span>' : '') + ' <span style="opacity:.55">' + fmtTime(now.StartDate) + ' to ' + fmtTime(now.EndDate) + '</span>' : '<span style="opacity:.45">No guide data</span>';
-        return '<div class="terebiTv-row itemAction" data-action="play" data-id="' + esc(c.id) + '" data-serverid="' + esc(window.ApiClient ? window.ApiClient.serverId() : '') + '" data-type="TvChannel" data-mediatype="Video" data-isfolder="false" title="' + esc(c.name) + '">' +
+        return '<div class="terebiTv-row itemAction focusable" tabindex="0" data-action="play" data-id="' + esc(c.id) + '" data-serverid="' + esc(window.ApiClient ? window.ApiClient.serverId() : '') + '" data-type="TvChannel" data-mediatype="Video" data-isfolder="false" title="' + esc(c.name) + '">' +
             '<div class="terebiTv-logo" style="' + (c.img ? 'background-image:url(&quot;' + esc(c.img) + '&quot;);background-size:cover' : '') + '"></div>' +
             '<div class="terebiTv-num">' + esc(c.numberText) + '</div>' +
             '<div class="terebiTv-name">' + esc(c.name) + '</div>' +
@@ -173,8 +178,8 @@
         if (!panel) { return; }
         var total = state.channels.length;
         var list = visibleChannels();
-        var cats = '<button class="terebiTv-cat' + (state.category ? '' : ' is-active') + '" data-cat="">All channels<small>' + total + '</small></button>' +
-            state.categories.map(function (c) { return '<button class="terebiTv-cat' + (state.category === c.name ? ' is-active' : '') + '" data-cat="' + esc(c.name) + '">' + esc(c.name) + '<small>' + c.numbers.length + '</small></button>'; }).join('');
+        var cats = '<button class="terebiTv-cat focusable' + (state.category ? '' : ' is-active') + '" data-cat="">All channels<small>' + total + '</small></button>' +
+            state.categories.map(function (c) { return '<button class="terebiTv-cat focusable' + (state.category === c.name ? ' is-active' : '') + '" data-cat="' + esc(c.name) + '">' + esc(c.name) + '<small>' + c.numbers.length + '</small></button>'; }).join('');
         panel.innerHTML = '<div class="terebiTv">' +
             '<div class="terebiTv-side"><input class="terebiTv-search" type="search" placeholder="Search channel or programme" value="' + esc(state.query) + '">' + cats + '</div>' +
             '<div class="terebiTv-main"><div class="terebiTv-head"><h2>' + esc(state.category || 'All channels') + '</h2><span>' + list.length + ' channels</span></div>' +
