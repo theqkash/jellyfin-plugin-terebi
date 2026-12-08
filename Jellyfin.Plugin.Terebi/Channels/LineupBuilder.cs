@@ -265,6 +265,35 @@ public sealed class LineupBuilder
             added++;
         }
 
+        // Countries whose channels carry each EPG id from their provider ("TVN" on Polish TVN streams): such an id
+        // is not handed by name to a channel of another country (Korean tvN once got Polish TVN's guide and logo).
+        static string Nation(string c) => c.ToUpperInvariant() switch { "GB" => "UK", "HK" or "MO" or "TW" => "CN", var x => x };
+        string? ChannelCountry(LogicalChannel ch) => LogoIndex.CountryOf(ch) ?? ch.Streams.Select(sr => sources.GetValueOrDefault(sr.SourceId)?.Country).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x))?.ToUpperInvariant();
+        var providerIdNations = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ch in lineup.Channels)
+        {
+            if (ChannelCountry(ch) is not { } chCountry)
+            {
+                continue;
+            }
+
+            foreach (var sr in ch.Streams)
+            {
+                if (byRef.GetValueOrDefault(sr.Ref)?.EpgId is { Length: > 0 } pid)
+                {
+                    if (!providerIdNations.TryGetValue(pid, out var set))
+                    {
+                        providerIdNations[pid] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    }
+
+                    set.Add(Nation(chCountry));
+                }
+            }
+        }
+
+        bool ForeignId(string id, string? country) =>
+            country is not null && providerIdNations.TryGetValue(id, out var nations) && !nations.Contains(Nation(country));
+
         // Order streams inside each channel: explicit priority, then source priority, then quality.
         foreach (var c in lineup.Channels)
         {
@@ -314,17 +343,27 @@ public sealed class LineupBuilder
                         c.MatchKey = currentKey;
                     }
 
+                    var country = ChannelCountry(c);
+
+                    // Ids mapped by name that the providers use for another country's channel: drop them, with the
+                    // logo that came along. Ids a provider gave this channel's own streams are kept.
+                    var ownIds = raws.Select(r => r.EpgId).Where(e => !string.IsNullOrWhiteSpace(e)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (c.EpgIds.RemoveAll(id => !ownIds.Contains(id) && ForeignId(id, country)) > 0 && c.LogoOrigin == "xmltv")
+                    {
+                        c.Logo = null;
+                        c.LogoOrigin = null;
+                    }
+
                     if ((Plugin.Instance?.Configuration.AutoMapEpgByName ?? true) && !c.EpgIds.Any(_epg.HasPrograms))
                     {
                         // No provider id with guide data: take the XMLTV channel with the same name, if unambiguous.
                         // Names the iptv-org database knows for the channel (native script included) count too.
-                        var country = LogoIndex.CountryOf(c) ?? c.Streams.Select(sr => sources.GetValueOrDefault(sr.SourceId)?.Country).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x))?.ToUpperInvariant();
                         var candidates = new List<string> { c.MatchKey };
                         candidates.AddRange(_logoIndex.NamesOf(c.Name, country, c.EpgIds).Select(n => NameNormalizer.Parse(n).Key));
                         foreach (var key in candidates.Distinct(StringComparer.Ordinal))
                         {
                             var suggested = _epg.SuggestIdByName(key, country);
-                            if (suggested is not null)
+                            if (suggested is not null && !ForeignId(suggested, country))
                             {
                                 if (!c.EpgIds.Contains(suggested, StringComparer.OrdinalIgnoreCase))
                                 {
