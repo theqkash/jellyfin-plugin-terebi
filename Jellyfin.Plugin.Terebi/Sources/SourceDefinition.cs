@@ -54,6 +54,10 @@ public sealed class SourceDefinition
     [JsonPropertyName("excludeCategories")]
     public string? ExcludeCategories { get; set; }
 
+    /// <summary>Gets or sets a regex on stream addresses; matching streams are skipped (hosts that show an advert instead of the channel). Empty = none.</summary>
+    [JsonPropertyName("excludeUrls")]
+    public string? ExcludeUrls { get; set; }
+
     /// <summary>Gets or sets a value indicating whether the account's own XMLTV feed (xmltv.php) is used for Xtream sources.</summary>
     [JsonPropertyName("useProviderEpg")]
     public bool UseProviderEpg { get; set; } = true;

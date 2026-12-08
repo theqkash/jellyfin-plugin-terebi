@@ -828,6 +828,7 @@ public sealed class TerebiController : ControllerBase
         XtreamOutput = s.XtreamOutput,
         IncludeCategories = s.IncludeCategories,
         ExcludeCategories = s.ExcludeCategories,
+        ExcludeUrls = s.ExcludeUrls,
         CategoryLabel = s.CategoryLabel,
         UseProviderEpg = s.UseProviderEpg,
         EpgUrls = s.EpgUrls,

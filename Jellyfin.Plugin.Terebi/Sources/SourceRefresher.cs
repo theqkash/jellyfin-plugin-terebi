@@ -212,12 +212,14 @@ public sealed class SourceRefresher
     {
         Regex? include = Compile(source.IncludeCategories);
         Regex? exclude = Compile(source.ExcludeCategories);
-        if (include is null && exclude is null)
+        Regex? excludeUrls = Compile(source.ExcludeUrls);
+        if (include is null && exclude is null && excludeUrls is null)
         {
             return streams;
         }
 
-        return streams.Where(s => (include is null || include.IsMatch(s.Category)) && (exclude is null || !exclude.IsMatch(s.Category))).ToList();
+        return streams.Where(s => (include is null || include.IsMatch(s.Category)) && (exclude is null || !exclude.IsMatch(s.Category))
+            && (excludeUrls is null || !excludeUrls.IsMatch(s.Url))).ToList();
     }
 
     internal static Regex? Compile(string? pattern)

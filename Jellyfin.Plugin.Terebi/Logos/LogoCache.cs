@@ -295,6 +295,7 @@ public sealed partial class LogoCache
                 try
                 {
                     File.Delete(Path.Combine(_dir, e.File));
+                    File.Delete(Path.Combine(_dir, TileName(e.File)));
                 }
                 catch (IOException)
                 {
@@ -308,6 +309,30 @@ public sealed partial class LogoCache
         if (removed > 0)
         {
             await SaveAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // Tiles whose logo is gone (older versions removed only the logo itself).
+        var tiles = new HashSet<string>(_entries.Values.Where(v => v.File is not null).Select(v => TileName(v.File!)), StringComparer.Ordinal) { TileName(PlaceholderFileName) };
+        var orphans = 0;
+        foreach (var path in Directory.EnumerateFiles(_dir, "t-*.png"))
+        {
+            if (!tiles.Contains(Path.GetFileName(path)))
+            {
+                try
+                {
+                    File.Delete(path);
+                    orphans++;
+                }
+                catch (IOException)
+                {
+                    // best effort
+                }
+            }
+        }
+
+        if (removed > 0 || orphans > 0)
+        {
+            _logger.LogInformation("Terebi: logo cache pruned, {Removed} unused logos and {Orphans} orphaned tiles removed", removed, orphans);
         }
     }
 

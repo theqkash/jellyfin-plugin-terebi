@@ -77,6 +77,7 @@ export default function (view) {
             '<label>Max simultaneous connections (0 = unknown)</label><input type="number" id="edMax" value="' + (s.maxConnections || 0) + '">' +
             '<label>Include categories (regex, empty = all)</label><input type="text" id="edInc" value="' + esc(s.includeCategories || '') + '">' +
             '<label>Exclude categories (regex)</label><input type="text" id="edExc" value="' + esc(s.excludeCategories || '') + '">' +
+            '<label>Skip stream addresses (regex; for hosts that show an advert instead of the channel)</label><input type="text" id="edExcUrl" value="' + esc(s.excludeUrls || '') + '">' +
             '<label>Category for all channels from this source (empty = use provider categories)</label><input type="text" id="edCatLabel" value="' + esc(s.categoryLabel || '') + '">' +
             '<label>Logo priority (higher wins over other sources; the iptv-org logo index uses the value from Settings)</label><input type="number" id="edLogoPrio" value="' + (s.logoPriority || 0) + '">' +
             '<label>Country of the channels (two letters, e.g. JP; used for logos, EPG and merging when names carry no region)</label><input type="text" id="edCountry" maxlength="2" value="' + esc(s.country || '') + '">' +
@@ -88,7 +89,7 @@ export default function (view) {
         if (isX) { $('#edOut').value = s.xtreamOutput || 'ts'; }
         $('#edSave').addEventListener('click', function () {
             s.name = $('#edName').value.trim(); s.url = $('#edUrl').value.trim(); s.priority = parseInt($('#edPrio').value || '100', 10);
-            s.maxConnections = parseInt($('#edMax').value || '0', 10); s.includeCategories = $('#edInc').value.trim() || null; s.excludeCategories = $('#edExc').value.trim() || null; s.categoryLabel = $('#edCatLabel').value.trim() || null;
+            s.maxConnections = parseInt($('#edMax').value || '0', 10); s.includeCategories = $('#edInc').value.trim() || null; s.excludeCategories = $('#edExc').value.trim() || null; s.excludeUrls = $('#edExcUrl').value.trim() || null; s.categoryLabel = $('#edCatLabel').value.trim() || null;
             s.epgUrls = $('#edEpg').value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
             s.autoAddChannels = $('#edAuto').checked; s.enabled = $('#edEnabled').checked; s.logoPriority = parseInt($('#edLogoPrio').value || '0', 10); s.country = $('#edCountry').value.trim().toUpperCase() || null;
             if (isX) { s.username = $('#edUser').value.trim(); s.password = $('#edPass').value; s.xtreamOutput = $('#edOut').value; s.useProviderEpg = $('#edProvEpg').checked; }
