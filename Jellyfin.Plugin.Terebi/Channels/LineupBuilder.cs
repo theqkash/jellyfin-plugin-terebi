@@ -19,12 +19,14 @@ public sealed class LineupBuilder
     private const string Sep = "\u001f";
     private readonly LineupStore _store;
     private readonly CatalogStore _catalog;
+    private readonly LogoCache _logoCache;
     private readonly LogoIndex _logoIndex;
     private readonly Epg.EpgService _epg;
     private readonly ILogger<LineupBuilder> _logger;
 
-    public LineupBuilder(LineupStore store, CatalogStore catalog, LogoIndex logoIndex, Epg.EpgService epg, ILogger<LineupBuilder> logger)
+    public LineupBuilder(LineupStore store, CatalogStore catalog, LogoIndex logoIndex, Epg.EpgService epg, LogoCache logoCache, ILogger<LineupBuilder> logger)
     {
+        _logoCache = logoCache;
         _store = store;
         _catalog = catalog;
         _logoIndex = logoIndex;
@@ -98,6 +100,8 @@ public sealed class LineupBuilder
 
     public async Task<string> RebuildAsync(CancellationToken cancellationToken)
     {
+        // A rebuild right after a restart must not pick logos without the iptv-org index.
+        await _logoIndex.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         var lineup = _store.Lineup;
         var sources = _store.Sources.ToDictionary(s => s.Id, StringComparer.Ordinal);
         var rules = lineup.Rules.Where(r => r.Enabled).ToList();
@@ -379,7 +383,11 @@ public sealed class LineupBuilder
                         }
                     }
 
-                    c.Logo = ChooseLogo(c, raws, sources) ?? c.Logo;
+                    var logo = ChooseLogo(c, raws, sources);
+                    if (logo is not null && !(LogoCache.SameExceptQuery(logo, c.Logo) && _logoCache.LocalPath(c.Logo) is not null))
+                    {
+                        c.Logo = logo;
+                    }
                 }
             }
 

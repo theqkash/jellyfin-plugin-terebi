@@ -262,16 +262,30 @@ public sealed partial class LogoCache
         return added;
     }
 
+    /// <summary>
+    /// Whether two logo addresses differ only in their query. Some providers sign every logo URL with a token that
+    /// changes on each refresh while the picture stays the same; switching to the new address would download it again.
+    /// </summary>
+    public static bool SameExceptQuery(string? a, string? b) =>
+        a is not null && b is not null && WithoutQuery(a) is { } pa && pa == WithoutQuery(b);
+
+    private static string? WithoutQuery(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Query.Length > 1 ? u.GetLeftPart(UriPartial.Path) : null;
+
     /// <summary>Forgets cached logos no channel references any more (files included).</summary>
     public async Task PruneAsync(IEnumerable<string?> keep, CancellationToken cancellationToken)
     {
         var keepSet = new HashSet<string>(keep.Where(k => !string.IsNullOrWhiteSpace(k))!, StringComparer.Ordinal);
+        // Addresses that differ from a kept one only in the query are superseded copies (providers that put a
+        // fresh token into every logo URL): those go right away instead of piling up for the retention period.
+        var keptPaths = new HashSet<string>(keepSet.Select(WithoutQuery).Where(p => p is not null)!, StringComparer.Ordinal);
         var maxAge = TimeSpan.FromDays(Math.Max(1, Plugin.Instance?.Configuration.LogoCacheDays ?? 30));
         var removed = 0;
         foreach (var kv in _entries.ToArray())
         {
             var last = kv.Value.FetchedUtc ?? kv.Value.FailedUtc ?? DateTimeOffset.MinValue;
-            if (keepSet.Contains(kv.Key) || last.Add(maxAge) > DateTimeOffset.UtcNow)
+            var superseded = WithoutQuery(kv.Key) is { } path && keptPaths.Contains(path) && kv.Key.Contains('?', StringComparison.Ordinal);
+            if (keepSet.Contains(kv.Key) || (!superseded && last.Add(maxAge) > DateTimeOffset.UtcNow))
             {
                 continue;
             }
