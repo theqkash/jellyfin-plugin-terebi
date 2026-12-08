@@ -157,9 +157,13 @@ public sealed class LineupBuilder
         string? SourceCountry(string sourceId) => sources.TryGetValue(sourceId, out var src) && !string.IsNullOrWhiteSpace(src.Country) ? src.Country!.Trim().ToUpperInvariant() : null;
         static string? SameNation(string? c) => c switch { "GB" => "UK", "HK" or "MO" or "TW" => "CN", _ => c };
         static bool Compatible(string? a, string? b) => a is null || b is null || SameNation(a) == SameNation(b);
+        string? PrefixCountry(string? prefix) => prefix is { Length: >= 2 } rp && rp[..2].All(char.IsLetter) ? rp[..2].ToUpperInvariant() : null;
         foreach (var c in lineup.Channels)
         {
-            var cCountry = LogoIndex.CountryOf(c) ?? c.Streams.Select(sr => SourceCountry(sr.SourceId)).FirstOrDefault(x => x is not null);
+            // Without a country of its own the channel takes its first stream's (prefix or source country), so a
+            // foreign feed of the same brand ("RU: TLC" next to "PL: TLC") is not attached to it.
+            var cCountry = LogoIndex.CountryOf(c)
+                ?? c.Streams.Select(sr => (parsed.TryGetValue(sr.Ref, out var sp) ? PrefixCountry(sp.RegionPrefix) : null) ?? SourceCountry(sr.SourceId)).FirstOrDefault(x => x is not null);
             channelCountry[c] = cCountry;
             if (c.MatchKey.Length > 0)
             {
@@ -193,7 +197,7 @@ public sealed class LineupBuilder
             }
 
             LogicalChannel? target = null;
-            var streamCountry = p.RegionPrefix is { Length: >= 2 } rp && rp[..2].All(char.IsLetter) ? rp[..2].ToUpperInvariant() : SourceCountry(s.SourceId);
+            var streamCountry = PrefixCountry(p.RegionPrefix) ?? SourceCountry(s.SourceId);
             var streamIdentity = _logoIndex.IdentityOf(p.DisplayName, streamCountry, s.EpgId is null ? null : [s.EpgId]);
             // A provider may tag a sibling ("NEWS 2", "NEWS POLITICS") with the main channel's EPG id; the name decides then.
             if (s.EpgId is not null && channelsByEpg.TryGetValue(s.EpgId, out var byEpg) && Compatible(channelCountry.GetValueOrDefault(byEpg), streamCountry)
@@ -209,7 +213,7 @@ public sealed class LineupBuilder
             {
                 target = byKey;
             }
-            else if (streamIdentity is not null && channelsByIdentity.TryGetValue(streamIdentity, out var byIdentity))
+            else if (streamIdentity is not null && channelsByIdentity.TryGetValue(streamIdentity, out var byIdentity) && Compatible(channelCountry.GetValueOrDefault(byIdentity), streamCountry))
             {
                 target = byIdentity;
             }
